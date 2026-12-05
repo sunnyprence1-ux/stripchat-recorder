@@ -191,7 +191,7 @@ pub fn run_postprocess_for_path_inner(
         video_path,
         &effective_pipeline,
         &modules,
-        Some(cancel_flag),
+        Some(Arc::clone(&cancel_flag)),
         &settings,
         // 进度回调：更新状态并向前端发送进度事件
         // Progress callback: update state and emit progress event to frontend
@@ -296,6 +296,23 @@ pub fn run_postprocess_for_path_inner(
             );
         },
     );
+
+    if !cancel_flag.load(std::sync::atomic::Ordering::Relaxed)
+        && !recording_is_untracked(state, video_path)
+        && let Some(failure) = new_results.iter().find(|result| {
+            result.module_id == "notify_telegram" && !result.success && result.message != "cancelled"
+        })
+    {
+        tracing::warn!(path = %video_path.display(), error = %failure.message, "Telegram post-processing failed");
+        match std::fs::remove_file(video_path) {
+            Ok(()) => emitter.emit(
+                "recording-deleted",
+                &serde_json::json!({ "path": path_str, "reason": "telegram_failed" }),
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => tracing::warn!(path = %video_path.display(), %error, "Could not delete video after Telegram failure"),
+        }
+    }
 
     state.pp_task_clear_cancel_flag(&path_str);
 

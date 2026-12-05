@@ -422,7 +422,7 @@
 
 		unlisteners.push(
 			await on("recording-deleted", (payload) => {
-				const p = payload as { path: string };
+				const p = payload as { path: string; reason?: string };
 				const isLocal = localDeletedPaths.has(p.path);
 				localDeletedPaths.delete(p.path);
 				files.value = files.value.filter((r) => r.path !== p.path);
@@ -432,7 +432,11 @@
 				if (!files.value.some((f) => f.is_recording)) stopTick();
 				if (!isLocal) {
 					const name = p.path.split(/[\\/]/).pop() ?? p.path;
-					toast(t("recordings.otherClientDeleted", { name }), "info");
+					if (p.reason === "telegram_failed") {
+						toast(`Deleted ${name} after Telegram upload failed.`, "warning");
+					} else {
+						toast(t("recordings.otherClientDeleted", { name }), "info");
+					}
 				}
 			}),
 		);
