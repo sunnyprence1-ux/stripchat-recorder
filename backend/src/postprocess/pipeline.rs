@@ -276,7 +276,7 @@ pub fn run_pipeline(
     settings: &crate::config::settings::Settings,
     on_progress: impl Fn(usize, usize, u32, u32, &str, &str),
     on_log: impl Fn(&str, &str, &str),
-    on_delete_input: impl Fn(&std::path::Path),
+    on_delete_input: impl Fn(&std::path::Path) -> bool,
     on_node_result: impl Fn(&NodeResult),
 ) -> Vec<NodeResult> {
     let mut results = Vec::new();
@@ -329,7 +329,7 @@ pub fn run_pipeline(
         let module_id_for_log = node.module_id.clone();
         let status_text = std::sync::Mutex::new(String::new());
         let last_mod = std::sync::Mutex::new((0u32, 0u32));
-        let result = run_node(
+        let mut result = run_node(
             module,
             node,
             &current_input,
@@ -357,8 +357,11 @@ pub fn run_pipeline(
         // 若模块请求删除其输入文件，由主程序执行完整清理（成片、分片、元数据、副产物）
         // If the module requested deletion of its input file, the host performs the full
         // cleanup (video, segments, metadata, side outputs)
-        if result.delete_input {
-            on_delete_input(&current_input);
+        if result.delete_input && !on_delete_input(&current_input) {
+            result.delete_input = false;
+            if result.output.is_none() {
+                result.output = Some(current_input.clone());
+            }
         }
 
         // 立即持久化本节点结果。后续节点失败或重试时，已成功的发送模块

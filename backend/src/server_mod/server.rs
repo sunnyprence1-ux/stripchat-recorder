@@ -315,22 +315,8 @@ async fn remove_streamer(
     AxumState(s): AxumState<ServerState>,
     Path(name): Path<String>,
 ) -> ApiResult<serde_json::Value> {
-    if s.recorder.is_recording(&name) {
-        s.recorder
-            .stop_recording(&name)
-            .await
-            .map_err(ApiError::from)?;
-    }
-    let settings = s.app_state.get_settings();
-    // 分片目录与最终视频目录都可能有该主播的文件夹，需一并删除
-    // Both the segment dir and the final video dir may hold a folder for this streamer
-    for root in settings.video_scan_roots() {
-        let dir = root.join(&name);
-        if dir.exists() {
-            let _ = std::fs::remove_dir_all(&dir);
-        }
-    }
-    s.app_state.remove_streamer(&name).map_err(ApiError::from)?;
+    crate::commands::streamer_cmd::remove_streamer(name.clone(), &s.app_state, &s.recorder, &s.emitter)
+        .await.map_err(ApiError::from)?;
     s.emitter
         .emit("streamer-removed", &serde_json::json!({ "username": name }));
     Ok(Json(serde_json::json!({ "ok": true })))

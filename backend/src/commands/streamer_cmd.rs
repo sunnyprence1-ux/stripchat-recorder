@@ -91,20 +91,41 @@ pub async fn remove_streamer(
     username: String,
     state: &Arc<AppState>,
     recorder: &Arc<RecorderManager>,
+    emitter: &Arc<dyn crate::core::emitter::Emitter>,
 ) -> Result<()> {
+    let upload_pipeline = super::postprocess_cmd::keep_recordings_pipeline(state.get_pipeline());
+    state.remove_streamer(&username)?;
     if recorder.is_recording(&username) {
-        recorder.stop_recording(&username).await?;
-    }
-    let settings = state.get_settings();
-    // 分片目录与最终视频目录都可能有该主播的文件夹，需一并删除
-    // Both the segment dir and the final video dir may hold a folder for this streamer
-    for root in settings.video_scan_roots() {
-        let streamer_dir = root.join(&username);
-        if streamer_dir.exists() {
-            std::fs::remove_dir_all(&streamer_dir)?;
+        match recorder.stop_recording(&username).await {
+            Ok(()) | Err(crate::core::error::AppError::NotRecording(_)) => {}
+            Err(error) => return Err(error),
         }
     }
-    state.remove_streamer(&username)?;
+    if !upload_pipeline.nodes.is_empty() {
+        let state = Arc::clone(state);
+        let recorder = Arc::clone(recorder);
+        let emitter = Arc::clone(emitter);
+        tokio::task::spawn_blocking(move || {
+            let roots = state.get_settings().video_scan_roots();
+            let files = match super::recording_cmd::list_recordings_inner(&state, &recorder) {
+                Ok(files) => files,
+                Err(error) => {
+                    tracing::warn!("Could not queue uploads for removed streamer {}: {}", username, error);
+                    return;
+                }
+            };
+            for file in files {
+                let path = std::path::Path::new(&file.path);
+                if !file.is_recording
+                    && !matches!(file.status.as_deref(), Some("merging" | "merging_waiting" | "recording"))
+                    && roots.iter().any(|root| path.parent() == Some(root.join(&username).as_path()))
+                    && path.is_file()
+                {
+                    super::postprocess_cmd::run_postprocess_for_path(path, &upload_pipeline, &emitter, &state);
+                }
+            }
+        });
+    }
     Ok(())
 }
 

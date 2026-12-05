@@ -9,6 +9,25 @@ use crate::postprocess::pipeline::{discover_modules, run_pipeline, NodeResult, P
 use crate::config::settings::AppState;
 use std::sync::Arc;
 
+/// Upload retained recordings without invoking modules that can discard the source.
+pub(crate) fn keep_recordings_pipeline(mut pipeline: PipelineConfig) -> PipelineConfig {
+    pipeline.nodes.retain(|node| node.enabled && matches!(node.module_id.as_str(), "notify_telegram" | "upload_gdrive"));
+    for node in &mut pipeline.nodes {
+        node.params.insert("delete_after_send".into(), serde_json::Value::Bool(false));
+        if node.module_id == "notify_telegram" {
+            node.params.insert("send_video".into(), serde_json::Value::Bool(true));
+        }
+    }
+    pipeline
+}
+
+fn recording_is_untracked(state: &AppState, path: &std::path::Path) -> bool {
+    let Some(dir) = path.parent() else { return false };
+    let Some(username) = dir.file_name().and_then(|name| name.to_str()) else { return false };
+    state.get_settings().video_scan_roots().iter().any(|root| dir.parent() == Some(root.as_path()))
+        && !state.get_streamers().iter().any(|streamer| streamer.username == username)
+}
+
 /// 公开的后处理入口（供录制完成后自动触发使用）。
 /// 将任务加入等待队列后调用内部实现。
 ///
@@ -112,7 +131,11 @@ pub fn run_postprocess_for_path_inner(
     // 构建实际需要执行的节点列表：跳过上次已成功的模块
     // Build the list of nodes to actually run: skip modules that succeeded last time
     let effective_pipeline = {
-        let mut p = pipeline.clone();
+        let mut p = if recording_is_untracked(state, video_path) {
+            keep_recordings_pipeline(pipeline.clone())
+        } else {
+            pipeline.clone()
+        };
         p.nodes.retain(|n| {
             if !n.enabled {
                 return true; // 保留禁用节点（run_pipeline 会自动跳过）/ Keep disabled nodes (run_pipeline skips them)
@@ -236,6 +259,9 @@ pub fn run_postprocess_for_path_inner(
         // a successful upload. Removes everything for the recording: video, .ts segments,
         // metadata and module side outputs.
         |deleted_path| {
+            if recording_is_untracked(state, video_path) {
+                return false;
+            }
             let report = crate::recording::meta::purge_recording(&settings, deleted_path);
             let deleted_str = deleted_path.to_string_lossy().to_string();
             {
@@ -254,6 +280,7 @@ pub fn run_postprocess_for_path_inner(
                     "reason": "uploaded",
                 }),
             );
+            true
         },
         // 每个节点完成后立即写入 meta，避免后续模块失败时已成功的发送模块
         // 在最终写回前丢失，导致重新运行再次发送。

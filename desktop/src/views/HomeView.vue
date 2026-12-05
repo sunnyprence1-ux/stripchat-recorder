@@ -13,16 +13,12 @@
 	import { useStreamersStore } from "../stores/streamers";
 	import type { StreamerEntry } from "../stores/streamers";
 	import { useNotify } from "../composables/useNotify";
-	import { useMergingStore } from "../stores/merging";
-	import { usePpStatusStore } from "../stores/ppStatus";
 	import StreamerCard from "../components/StreamerCard.vue";
 	import AddStreamerDialog from "../components/AddStreamerDialog.vue";
 	import { Button } from "@/components/ui/button";
 	import { useI18n } from "vue-i18n";
 
 	const store = useStreamersStore();
-	const mergingStore = useMergingStore();
-	const ppStatusStore = usePpStatusStore();
 	const { toast, confirm } = useNotify();
 	const { t } = useI18n();
 	const onlineCount = computed(() => store.streamers.filter((s) => s.is_online).length);
@@ -49,8 +45,6 @@
 	});
 
 	async function removeTrackedStreamer(username: string) {
-		await ppStatusStore.cancelAndClearForUsername(username);
-		mergingStore.clearMergingForUsername(username);
 		await store.removeStreamer(username);
 	}
 
@@ -61,7 +55,7 @@
 		try {
 			const accepted = await confirm({
 				title: "Remove all streamers?",
-				message: `This removes all ${usernames.length} tracked streamers, including those hidden by filters. Any active recordings will stop. Local recording files for these streamers will be deleted.`,
+				message: `This removes all ${usernames.length} tracked streamers, including those hidden by filters. Active recordings will stop and finish processing. Local files will be kept, and configured Telegram and Google Drive uploads will be queued.`,
 				confirmText: "Remove all",
 				danger: true,
 			});
@@ -90,10 +84,8 @@
 
 	/**
 	 * 处理移除主播操作，先弹出确认对话框。
-	 * 删除前取消该主播所有正在进行的后处理任务，并清理合并队列状态。
 	 *
 	 * Handle remove streamer action with confirmation dialog.
-	 * Cancels all in-progress post-processing tasks and clears merge queue state before removal.
 	 *
 	 * @param username - 主播用户名 / Streamer username
 	 */
@@ -101,7 +93,7 @@
 		if (removingAll.value) return;
 		const ok = await confirm({
 			title: t("home.remove.title"),
-			message: t("home.remove.message", { username }),
+			message: `Remove ${username}? Active recording will stop. Local files will be kept, and configured Telegram and Google Drive uploads will be queued.`,
 			confirmText: t("home.remove.confirm"),
 			danger: true,
 		});

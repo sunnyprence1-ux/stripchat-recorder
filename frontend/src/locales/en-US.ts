@@ -60,7 +60,7 @@ export default {
 		addFirst: "Add your first streamer",
 		remove: {
 			title: "Remove Streamer",
-			message: "Are you sure you want to remove {username}? Related recording files will also be deleted.",
+			message: "Are you sure you want to remove {username}? Local recordings will be kept.",
 			confirm: "Remove",
 			done: "Removed {username}",
 		},

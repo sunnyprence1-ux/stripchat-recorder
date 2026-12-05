@@ -94,19 +94,9 @@ pub async fn remove_streamer(
     username: String,
     state: State<'_, DesktopState>,
 ) -> CmdResult<serde_json::Value> {
-    if state.recorder.is_recording(&username) {
-        state.recorder.stop_recording(&username).await.map_err(map_err)?;
-    }
-    let settings = state.app_state.get_settings();
-    // 分片目录与最终视频目录都可能有该主播的文件夹，需一并删除
-    // Both the segment dir and the final video dir may hold a folder for this streamer
-    for root in settings.video_scan_roots() {
-        let dir = root.join(&username);
-        if dir.exists() {
-            let _ = std::fs::remove_dir_all(&dir);
-        }
-    }
-    state.app_state.remove_streamer(&username).map_err(map_err)?;
+    stripchat_recorder_lib::commands::streamer_cmd::remove_streamer(
+        username.clone(), &state.app_state, &state.recorder, &state.emitter,
+    ).await.map_err(map_err)?;
     state.emitter.emit("streamer-removed", &serde_json::json!({ "username": username }));
     Ok(serde_json::json!({ "ok": true }))
 }
