@@ -27,6 +27,7 @@
 	const { t } = useI18n();
 	/** 是否显示添加主播对话框 / Whether to show the add streamer dialog */
 	const showAdd = ref(false);
+	const removingAll = ref(false);
 	/** 是否正在批量开始录制 / Whether bulk start is in progress */
 	const bulkStarting = ref(false);
 	/** 是否正在批量停止录制 / Whether bulk stop is in progress */
@@ -59,6 +60,46 @@
 		await store.fetchStreamers();
 	});
 
+	async function removeTrackedStreamer(username: string) {
+		await ppStatusStore.cancelAndClearForUsername(username);
+		mergingStore.clearMergingForUsername(username);
+		await store.removeStreamer(username);
+	}
+
+	async function handleRemoveAll() {
+		if (removingAll.value || !store.streamers.length) return;
+		const usernames = store.streamers.map((streamer) => streamer.username);
+		removingAll.value = true;
+		try {
+			const accepted = await confirm({
+				title: "Remove all streamers?",
+				message: `This removes all ${usernames.length} tracked streamers, including those hidden by filters. Any active recordings will stop. Local recording files for these streamers will be deleted.`,
+				confirmText: "Remove all",
+				danger: true,
+			});
+			if (!accepted) return;
+
+			let removed = 0;
+			const failures: string[] = [];
+			for (const username of usernames) {
+				if (!store.streamers.some((streamer) => streamer.username === username)) continue;
+				try {
+					await removeTrackedStreamer(username);
+					removed++;
+				} catch (error) {
+					failures.push(`${username}: ${String(error)}`);
+				}
+			}
+			if (failures.length) {
+				toast(`Removed ${removed}. Could not remove ${failures.length}. ${failures[0]}`, "error");
+			} else {
+				toast(`Removed ${removed} streamers.`, "success");
+			}
+		} finally {
+			removingAll.value = false;
+		}
+	}
+
 	/**
 	 * 处理移除主播操作，先弹出确认对话框。
 	 * 删除前取消该主播所有正在进行的后处理任务，并清理合并队列状态。
@@ -69,6 +110,7 @@
 	 * @param username - 主播用户名 / Streamer username
 	 */
 	async function handleRemove(username: string) {
+		if (removingAll.value) return;
 		const ok = await confirm({
 			title: t("home.remove.title"),
 			message: t("home.remove.message", { username }),
@@ -77,11 +119,7 @@
 		});
 		if (!ok) return;
 		try {
-			// 取消并清理该主播的后处理任务 / Cancel and clear post-processing tasks for this streamer
-			await ppStatusStore.cancelAndClearForUsername(username);
-			// 清理该主播的合并队列状态 / Clear merge queue state for this streamer
-			mergingStore.clearMergingForUsername(username);
-			await store.removeStreamer(username);
+			await removeTrackedStreamer(username);
 			toast(t("home.remove.done", { username }), "success");
 		} catch (e) {
 			toast(String(e), "error");
@@ -255,7 +293,13 @@
 	<section class="signal-watchlist">
 		<header class="signal-watch-header">
 			<h1>Watchlist</h1>
-			<Button @click="showAdd = true">+ {{ t("home.addStreamer") }}</Button>
+			<div class="flex flex-wrap items-center gap-2">
+				<Button :disabled="removingAll" @click="showAdd = true">+ {{ t("home.addStreamer") }}</Button>
+				<Button v-if="store.streamers.length || removingAll" variant="destructive"
+					:disabled="removingAll" @click="handleRemoveAll">
+					{{ removingAll ? "Removing all…" : "Remove all" }}
+				</Button>
+			</div>
 		</header>
 		<dl class="signal-metrics">
 			<div><dt>Tracked</dt><dd>{{ store.streamers.length }}</dd></div>
