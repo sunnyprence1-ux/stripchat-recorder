@@ -1,4 +1,6 @@
-FROM rust:1.86-bookworm AS build
+# Use the current stable toolchain because the browser-emulation dependency
+# requires a newer compiler than the older pinned image provides.
+FROM rust:latest-bookworm AS build
 WORKDIR /src
 COPY . .
 RUN cargo build --release --manifest-path stream-url-service/Cargo.toml
