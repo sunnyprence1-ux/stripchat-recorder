@@ -1,4 +1,4 @@
-use axum::{extract::{Path, State}, http::StatusCode, response::{Html, IntoResponse, Json}, routing::{get, post}, Router};
+use axum::{extract::{Path, Query, State}, http::{header, HeaderValue, StatusCode}, response::{Html, IntoResponse, Json}, routing::{get, post}, Router};
 use backend::streaming::stripchat::StripchatApi;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -28,6 +28,8 @@ async fn main() {
         .route("/health", get(health))
         .route("/api/stream/{username}", get(stream))
         .route("/api/stream", post(stream_from_body))
+        .route("/stream/{username}", get(relay_playlist))
+        .route("/stream/segment", get(relay_segment))
         .layer(CorsLayer::permissive())
         .with_state(state);
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
@@ -64,5 +66,39 @@ async fn lookup(state: &AppState, username: String) -> (StatusCode, Json<Value>)
         }))),
         Err(error) => (StatusCode::BAD_GATEWAY, Json(json!(ErrorBody { error: error.to_string() }))),
     }
+}
+
+async fn relay_playlist(State(state): State<Arc<AppState>>, Path(username): Path<String>) -> impl IntoResponse {
+    let username = username.trim().trim_start_matches('@');
+    match state.api.get_stream_info(username, true).await {
+        Ok(info) => match info.playlist_url {
+            Some(url) => match state.api.fetch_playlist(&url).await {
+                Ok(playlist) => {
+                    let body = playlist.lines().map(|line| {
+                        if line.is_empty() || line.starts_with('#') { line.to_string() }
+                        else { format!("/stream/segment?url={}", urlencoding::encode(line)) }
+                    }).collect::<Vec<_>>().join("\n");
+                    (StatusCode::OK, [(header::CONTENT_TYPE, HeaderValue::from_static("application/vnd.apple.mpegurl")), (header::CACHE_CONTROL, HeaderValue::from_static("no-store"))], body).into_response()
+                }
+                Err(error) => relay_error(StatusCode::BAD_GATEWAY, error.to_string()),
+            },
+            None => relay_error(StatusCode::NOT_FOUND, "The model is offline or has no playable public stream".into()),
+        },
+        Err(error) => relay_error(StatusCode::BAD_GATEWAY, error.to_string()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct SegmentQuery { url: String }
+
+async fn relay_segment(State(state): State<Arc<AppState>>, Query(query): Query<SegmentQuery>) -> impl IntoResponse {
+    match state.api.download_segment(&query.url).await {
+        Ok(bytes) => (StatusCode::OK, [(header::CONTENT_TYPE, HeaderValue::from_static("video/mp2t")), (header::CACHE_CONTROL, HeaderValue::from_static("no-store"))], bytes).into_response(),
+        Err(error) => relay_error(StatusCode::BAD_GATEWAY, error.to_string()),
+    }
+}
+
+fn relay_error(status: StatusCode, message: String) -> axum::response::Response {
+    (status, Json(json!({"error": message}))).into_response()
 }
 

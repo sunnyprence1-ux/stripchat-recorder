@@ -9,6 +9,14 @@ cargo run --manifest-path stream-url-service/Cargo.toml
 curl http://localhost:8080/api/stream/model_username
 ```
 
+For players that cannot use the upstream CDN URL, use the local relay instead:
+
+```text
+https://your-railway-domain.up.railway.app/stream/model_username
+```
+
+The relay fetches a fresh playlist and proxies its HLS segments without saving them.
+
 Optional environment variables: `PORT`, `API_PROXY`, `CDN_PROXY`, `STRIPCHAT_MIRROR`, and `MOUFLON_KEYS_JSON`.
 
 ## Railway
