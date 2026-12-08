@@ -1,4 +1,4 @@
-use axum::{extract::{Path, Query, State}, http::{header, HeaderValue, StatusCode}, response::{Html, IntoResponse, Json}, routing::{get, post}, Router};
+use axum::{extract::{Path, State}, http::StatusCode, response::{Html, IntoResponse, Json}, routing::{get, post}, Router};
 use backend::streaming::stripchat::StripchatApi;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -6,7 +6,7 @@ use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 use tower_http::cors::CorsLayer;
 
 #[derive(Clone)]
-struct AppState { api: StripchatApi }
+struct AppState { api: StripchatApi, relay: backend::relay::handler::RelayState }
 
 #[derive(Serialize)]
 struct ErrorBody { error: String }
@@ -22,14 +22,22 @@ async fn main() {
     let api = StripchatApi::new_api_only(api_proxy.as_deref(), cdn_proxy.as_deref(), mirror.as_deref())
         .expect("failed to initialize HTTP client")
         .with_mouflon_keys(keys);
-    let state = Arc::new(AppState { api });
+    // The relay worker reads keys from AppState's persisted store. Seed it from the
+    // environment (or the known backup key) before creating AppState.
+    let key_json = std::env::var("MOUFLON_KEYS_JSON").unwrap_or_else(|_| r#"{"Ook7quaiNgiyuhai":"EQueeGh2kaewa3ch"}"#.into());
+    let key_dir = backend::config::settings::AppState::config_dir();
+    std::fs::create_dir_all(&key_dir).expect("failed to create config directory");
+    let keys: HashMap<String, String> = serde_json::from_str(&key_json).unwrap_or_default();
+    let _ = std::fs::write(key_dir.join("mouflon_keys.json"), serde_json::json!({"keys": keys}).to_string());
+    let app_state = backend::config::settings::AppState::new().expect("failed to initialize relay state");
+    let relay = backend::relay::handler::RelayState { app_state, relay_manager: backend::relay::state::RelayManager::new() };
+    let state = Arc::new(AppState { api, relay });
     let app = Router::new()
         .route("/", get(index))
         .route("/health", get(health))
         .route("/api/stream/{username}", get(stream))
         .route("/api/stream", post(stream_from_body))
-        .route("/stream/{username}", get(relay_playlist))
-        .route("/stream/segment", get(relay_segment))
+        .route("/stream/{username}", get(relay_stream))
         .layer(CorsLayer::permissive())
         .with_state(state);
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
@@ -43,6 +51,10 @@ async fn health() -> Json<Value> { Json(json!({"ok": true, "service": "stream-ur
 
 async fn stream(State(state): State<Arc<AppState>>, Path(username): Path<String>) -> impl IntoResponse {
     lookup(&state, username).await
+}
+
+async fn relay_stream(State(state): State<Arc<AppState>>, Path(username): Path<String>) -> axum::response::Response {
+    backend::relay::handler::stream_handler(State(state.relay.clone()), Path(username)).await
 }
 
 async fn stream_from_body(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> impl IntoResponse {
@@ -68,37 +80,4 @@ async fn lookup(state: &AppState, username: String) -> (StatusCode, Json<Value>)
     }
 }
 
-async fn relay_playlist(State(state): State<Arc<AppState>>, Path(username): Path<String>) -> impl IntoResponse {
-    let username = username.trim().trim_start_matches('@');
-    match state.api.get_stream_info(username, true).await {
-        Ok(info) => match info.playlist_url {
-            Some(url) => match state.api.fetch_playlist(&url).await {
-                Ok(playlist) => {
-                    let body = playlist.lines().map(|line| {
-                        if line.is_empty() || line.starts_with('#') { line.to_string() }
-                        else { format!("/stream/segment?url={}", urlencoding::encode(line)) }
-                    }).collect::<Vec<_>>().join("\n");
-                    (StatusCode::OK, [(header::CONTENT_TYPE, HeaderValue::from_static("application/vnd.apple.mpegurl")), (header::CACHE_CONTROL, HeaderValue::from_static("no-store"))], body).into_response()
-                }
-                Err(error) => relay_error(StatusCode::BAD_GATEWAY, error.to_string()),
-            },
-            None => relay_error(StatusCode::NOT_FOUND, "The model is offline or has no playable public stream".into()),
-        },
-        Err(error) => relay_error(StatusCode::BAD_GATEWAY, error.to_string()),
-    }
-}
-
-#[derive(serde::Deserialize)]
-struct SegmentQuery { url: String }
-
-async fn relay_segment(State(state): State<Arc<AppState>>, Query(query): Query<SegmentQuery>) -> impl IntoResponse {
-    match state.api.download_segment(&query.url).await {
-        Ok(bytes) => (StatusCode::OK, [(header::CONTENT_TYPE, HeaderValue::from_static("video/mp2t")), (header::CACHE_CONTROL, HeaderValue::from_static("no-store"))], bytes).into_response(),
-        Err(error) => relay_error(StatusCode::BAD_GATEWAY, error.to_string()),
-    }
-}
-
-fn relay_error(status: StatusCode, message: String) -> axum::response::Response {
-    (status, Json(json!({"error": message}))).into_response()
-}
 

@@ -9,13 +9,14 @@ cargo run --manifest-path stream-url-service/Cargo.toml
 curl http://localhost:8080/api/stream/model_username
 ```
 
-For players that cannot use the upstream CDN URL, use the local relay instead:
+Use the MPEG-TS relay URL in VLC, mpv, or another player:
 
 ```text
 https://your-railway-domain.up.railway.app/stream/model_username
 ```
 
-The relay fetches a fresh playlist and proxies its HLS segments without saving them.
+The relay starts on demand, refreshes the upstream playlist, decrypts Mouflon segment names,
+downloads fMP4 segments, converts them to MPEG-TS with FFmpeg, and streams bytes without saving video.
 
 Optional environment variables: `PORT`, `API_PROXY`, `CDN_PROXY`, `STRIPCHAT_MIRROR`, and `MOUFLON_KEYS_JSON`.
 
