@@ -74,7 +74,9 @@ async fn lookup(state: &AppState, username: String) -> (StatusCode, Json<Value>)
             "status": info.status,
             "viewers": info.viewers,
             "thumbnail": info.thumbnail_url,
-            "stream_url": info.playlist_url,
+            // Never expose the short-lived CDN URL to players. The playable URL is
+            // the local MPEG-TS relay, which handles Mouflon and FFmpeg conversion.
+            "stream_url": if info.playlist_url.is_some() { Some(format!("/stream/{username}")) } else { None::<String> },
         }))),
         Err(error) => (StatusCode::BAD_GATEWAY, Json(json!(ErrorBody { error: error.to_string() }))),
     }
