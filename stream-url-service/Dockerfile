@@ -2,6 +2,9 @@
 # requires a newer compiler than the older pinned image provides.
 FROM rust:bookworm AS build
 WORKDIR /src
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    cmake clang libclang-dev pkg-config \
+    && rm -rf /var/lib/apt/lists/*
 COPY . .
 RUN cargo build --release --manifest-path stream-url-service/Cargo.toml
 
