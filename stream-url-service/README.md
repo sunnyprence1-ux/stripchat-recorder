@@ -24,3 +24,19 @@ Optional environment variables: `PORT`, `API_PROXY`, `CDN_PROXY`, `STRIPCHAT_MIR
 
 Deploy this directory from GitHub using its Dockerfile. Railway supplies `PORT` automatically; the container listens on it. Set optional proxy/key variables in the service Variables panel. The service has no persistent data and needs no volume.
 
+## GHCR / Pterodactyl
+
+Every push to `main` also publishes an image through GitHub Actions:
+
+```text
+ghcr.io/sunnyprence1-ux/stripchat-recorder-stream-url:latest
+```
+
+Use that image in a custom Pterodactyl Egg. Allocate one TCP port and start it with:
+
+```text
+PORT={{SERVER_PORT}} /usr/local/bin/stream-url-service
+```
+
+The package may be private by default; make it public in GitHub Packages or authenticate the node to GHCR with a token that has `read:packages`.
+
