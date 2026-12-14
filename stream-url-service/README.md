@@ -35,7 +35,7 @@ ghcr.io/sunnyprence1-ux/stripchat-recorder-stream-url:latest
 Use that image in a custom Pterodactyl Egg. Allocate one TCP port and start it with:
 
 ```text
-PORT={{SERVER_PORT}} /usr/local/bin/stream-url-service
+/usr/local/bin/start-pterodactyl.sh
 ```
 
 The package may be private by default; make it public in GitHub Packages or authenticate the node to GHCR with a token that has `read:packages`.
