@@ -1,6 +1,6 @@
 # Signal Room Stream URL Service
 
-Small, stateless service that resolves a live model to a playable HLS `.m3u8` URL. It does not record, download, merge, post-process, or upload video.
+Small, stateless service that resolves a live model to a playable HLS `.m3u8` URL. It does not record, merge, post-process, or upload video. The recommended low-resource deployment is the native binary documented in [`native/README.md`](native/README.md).
 
 ## Run locally
 
@@ -9,14 +9,13 @@ cargo run --manifest-path stream-url-service/Cargo.toml
 curl http://localhost:8080/api/stream/model_username
 ```
 
-Use the MPEG-TS relay URL in VLC, mpv, or another player:
+Use the local HLS relay URL in an HLS-capable player:
 
 ```text
 https://your-railway-domain.up.railway.app/stream/model_username
 ```
 
-The relay starts on demand, refreshes the upstream playlist, decrypts Mouflon segment names,
-downloads fMP4 segments, converts them to MPEG-TS with FFmpeg, and streams bytes without saving video.
+The relay fetches a fresh playlist, decrypts Mouflon segment names, and proxies HLS segments without saving video.
 
 Optional environment variables: `PORT`, `API_PROXY`, `CDN_PROXY`, `STRIPCHAT_MIRROR`, and `MOUFLON_KEYS_JSON`.
 

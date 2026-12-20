@@ -9,7 +9,7 @@ COPY . .
 RUN cargo build --release --manifest-path stream-url-service/Cargo.toml
 
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/stream-url-service/target/release/signal-room-stream-url /usr/local/bin/stream-url-service
 COPY stream-url-service/start-pterodactyl.sh /usr/local/bin/start-pterodactyl.sh
 RUN chmod 755 /usr/local/bin/start-pterodactyl.sh

@@ -1,26 +1,31 @@
-# Native aaPanel m3u8 service
+# Native aaPanel m3u8 deployment
 
-This is the low-resource deployment for aaPanel. It is a standalone Node.js service with no Docker, Rust build, FFmpeg, recorder, database, Telegram module, or Google Drive module.
+The low-resource deployment is a prebuilt native Rust binary. It does not run
+Docker, Rust/Cargo, FFmpeg, the recorder, a database, Telegram, or Google Drive.
 
-It provides:
+The binary uses the existing browser-compatible HTTP client to avoid the HTTP
+403 that plain Node.js requests can receive from Stripchat. It only keeps the
+current playlist in memory and proxies HLS media segments on demand.
+
+## Endpoints
 
 - `GET /health`
-- `GET /api/stream/<username>` — status and a local stream URL
-- `GET /stream/<username>` — a fresh, locally rewritten HLS `.m3u8` playlist
-- `GET /segment?url=...` — streamed HLS segment proxy
+- `GET /api/stream/<username>`
+- `GET /stream/<username>` — local HLS `.m3u8` playlist
+- `GET /segment?url=...` — CDN segment proxy
 
-The service keeps only small playlist text in memory and streams each media segment directly to the player. It includes the backup Mouflon key and accepts additional keys through `MOUFLON_KEYS_JSON`.
+## aaPanel
 
-## aaPanel Node.js deployment
-
-Upload this `native` directory as a Node.js project. Use Node 18 or newer, set the start command to `npm start`, and set `PORT` to an unused local port such as `8080`. Run it behind an aaPanel reverse proxy; the process listens on `127.0.0.1` by design.
-
-Example PM2 command:
+Download the native binary from the GitHub Actions artifact or the tagged GitHub
+release, upload it to a directory such as `/www/wwwroot/signal-room-m3u8`, and
+run it with PM2 or aaPanel's process manager:
 
 ```sh
-cd /www/wwwroot/signal-room-m3u8
-PORT=8080 pm2 start server.js --name signal-room-m3u8
+chmod 755 signal-room-stream-url
+PORT=8080 pm2 start ./signal-room-stream-url --name signal-room-m3u8
 pm2 save
 ```
 
-Then create an aaPanel site and reverse proxy it to `http://127.0.0.1:8080`.
+The service listens on `0.0.0.0:${PORT}`. Create an aaPanel reverse proxy to
+`http://127.0.0.1:8080` and use `/stream/<username>` as the m3u8 URL.
+
