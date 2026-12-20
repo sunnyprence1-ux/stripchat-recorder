@@ -8,7 +8,8 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Build against Ubuntu 22.04's glibc so the binary also runs on the aaPanel VPS.
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
